@@ -115,6 +115,18 @@ describe('consolidateRequest', () => {
       consolidateRequest(undefined, share, kept, { ...episodes, scribes: false }),
     ).not.toContain('scribes of the day')
   })
+
+  it('says where an episode that left the directory can still be read', () => {
+    const text = consolidateRequest(undefined, share, kept, {
+      added: [],
+      compared: false,
+      days: 30,
+      scribes: true,
+    })
+    expect(text).toContain(
+      '- Episodes older than 30 days leave the directory, not its git history: a conversation that needs one can still read it there',
+    )
+  })
 })
 
 describe('compareRequest', () => {

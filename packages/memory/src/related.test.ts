@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { names, naming, noteLines, recall, related, words } from './related.ts'
+import { inTurns, names, naming, noteLines, recall, related, words } from './related.ts'
 
 describe('words', () => {
   it('keeps Latin words whole and pairs the characters of the rest', () => {
@@ -47,6 +47,35 @@ describe('naming', () => {
 
   it('finds the day however it is written, and no other day', () => {
     expect(naming('2026-11-16', lines).map((line) => line.line)).toEqual([1, 2, 3])
+  })
+})
+
+describe('inTurns', () => {
+  const lines = noteLines({
+    'projects/log.md': [1, 2, 3, 4].map((n) => `- 11/16 の ${n} 回目の点検の記録。`).join('\n'),
+    'projects/party.md': '- 11/16 に部屋で持ち物の紙を探す。',
+    'projects/work.md': '- 11/16 の朝にレビューを頼む。\n- 11/16 の夕方に連絡する。',
+  })
+  const shown = (count: number): string[] =>
+    inTurns(lines, count).map((line) => `${line.file}:${line.line}`)
+
+  it('keeps every line when there is room for all', () => {
+    expect(inTurns(lines, 7)).toEqual(lines)
+  })
+
+  it('gives each file a place before any file a second one, in the order the lines came', () => {
+    expect(shown(3)).toEqual(['projects/log.md:1', 'projects/party.md:1', 'projects/work.md:1'])
+  })
+
+  it('leaves out the later lines of the file that has the most', () => {
+    expect(shown(5)).toEqual([
+      'projects/log.md:1',
+      'projects/log.md:2',
+      'projects/party.md:1',
+      'projects/work.md:1',
+      'projects/work.md:2',
+    ])
+    expect(shown(6)).not.toContain('projects/log.md:4')
   })
 })
 

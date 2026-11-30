@@ -99,7 +99,7 @@ import {
   watcherSystem,
   type Hunch,
 } from '../hunch.ts'
-import { naming, noteLines, recall, scored } from '../related.ts'
+import { inTurns, naming, noteLines, recall, scored } from '../related.ts'
 import {
   AGENTS_MD,
   commitMessage,
@@ -397,7 +397,7 @@ const COMPARED_LEAST = 3
  */
 const RECALL = { lines: 14, rare: 12, shared: 8, perFile: PER_FILE, floor: 15 }
 
-/** How many lines that name today a conversation is shown. */
+/** How many lines that name today a conversation is shown; when more do, the files take turns for the places. */
 const TODAY = 20
 
 /**
@@ -1143,7 +1143,7 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
         ([file]) =>
           !file.startsWith(`${EPISODES}/${today}/`) && !file.startsWith(`${EPISODES}/${day()}/`),
       )
-      const lines = naming(today, noteLines(Object.fromEntries(earlier))).slice(0, TODAY)
+      const lines = inTurns(naming(today, noteLines(Object.fromEntries(earlier))), TODAY)
       if (lines.length > 0) {
         for (const line of lines) shownBefore.add(lineId(line))
         given.push(

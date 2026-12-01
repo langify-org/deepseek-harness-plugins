@@ -135,6 +135,39 @@ export function shownIn(text: string): { readonly date?: string; readonly lines:
   return date === undefined ? { lines } : { date, lines }
 }
 
+/** That the scribes fail: since when, as the user's clock shows it, and what the failure said. */
+export interface Unrecorded {
+  readonly since: string
+  readonly failure: string
+}
+
+/** How much of what a failure said a conversation is told. */
+const FAILURE_SHOWN = 300
+
+/**
+ * That what conversations say is not being recorded. The conversation was told
+ * that an agent records after each of its turns, and tells the user so; nothing
+ * else tells either of them when that stops being true.
+ */
+export function unrecordedText({ since, failure }: Unrecorded): string {
+  const said = failure.replace(/\s+/g, ' ').trim()
+  return [
+    `<memory-unrecorded since="${since}">`,
+    `Since ${since}, the agent that records what conversations say has failed each time it ran: ${said.length <= FAILURE_SHOWN ? said : `${said.slice(0, FAILURE_SHOWN)}…`}`,
+    'Until it runs again, what this conversation says is not kept, whatever the user asks you to remember included. The turns it missed are read again once a later turn of the same conversation is recorded. Nothing shows the user this: a user who leaves something with you now does not know that it is not held.',
+    '</memory-unrecorded>',
+  ].join('\n')
+}
+
+/** That the scribes work again, for a conversation that was told they failed. */
+export function recordedAgainText(since: string): string {
+  return [
+    `<memory-recorded-again since="${since}">`,
+    `The agent that records what conversations say works again, since ${since}. What this conversation said while it failed is read with the next of its turns.`,
+    '</memory-recorded-again>',
+  ].join('\n')
+}
+
 /**
  * What changed in memory since `from`: the files, not what was written. Most
  * changes come from conversations about something else, so a conversation is

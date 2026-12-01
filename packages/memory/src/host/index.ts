@@ -85,9 +85,12 @@ import {
   indexHead,
   recallText,
   shownIn,
+  recordedAgainText,
   todayText,
+  unrecordedText,
   updateText,
   type Recent,
+  type Unrecorded,
 } from '../delivery.ts'
 import {
   broughtUp,
@@ -132,6 +135,7 @@ const CONTEXT_KIND = 'langify-memory'
 const RECALL_KIND = 'langify-memory-recall'
 const DAY_KIND = 'langify-memory-day'
 const HUNCH_KIND = 'langify-memory-hunch'
+const UNRECORDED_KIND = 'langify-memory-unrecorded'
 const PROJECTION_KEY = 'langifyMemory'
 const RECALLED_KEY = 'langifyMemoryRecalled'
 
@@ -143,6 +147,8 @@ declare module '@deepseek-ai/dsh-llm' {
     'langify-memory-day': { kind: 'langify-memory-day' }
     /** Lines of memory put beside what was just said in a conversation. */
     'langify-memory-recall': { kind: 'langify-memory-recall' } & ContextFormed
+    /** That what conversations say is not being recorded, said to a conversation once while it lasts, and that it is again. */
+    'langify-memory-unrecorded': { kind: 'langify-memory-unrecorded' } & ContextFormed
     /** The hunches the watcher brought up in a conversation, by `files`; and what the watcher was shown. */
     'langify-memory-hunch': {
       kind: 'langify-memory-hunch'
@@ -751,6 +757,8 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
   const turns = new Map<string, MemoryTurn>()
   /** The context size of each scribe after its last turn. */
   const sizes = new Map<string, number>()
+  /** What the provider or DSH said of each scribe whose last turn ended in an error. */
+  const errors = new Map<string, string>()
   /** Who waits for a scribe's turn to end. */
   const waiting = new Map<string, (turn: ScribeTurn) => void>()
   const follow = (session: Session, event: SessionEvent): void => {
@@ -783,7 +791,10 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
         if (session.header.origin === 'subagent') {
           // A scribe: `record` commits its turn, with the conversation it came from.
           sizes.set(session.id, turn.tokens)
-          waiting.get(session.id)?.({ reply: turn.reply, ended: event.data.reason.kind })
+          const { reason } = event.data
+          if (reason.kind === 'error') errors.set(session.id, reason.error.message)
+          else errors.delete(session.id)
+          waiting.get(session.id)?.({ reply: turn.reply, ended: reason.kind })
         } else {
           // The day's memory conversation, or someone working on memory in its workspace.
           endings.set(session.id, event.data.reason.kind)
@@ -868,13 +879,24 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
   }, 60_000)
   ctx.effect(() => () => clearInterval(clock), 'memory: day clock')
 
-  const record = async (session: Session, to: number): Promise<void> => {
+  /**
+   * That the scribes fail, from the first failure until a scribe next completes
+   * a turn, and the conversations told of it. A failure is only warned about,
+   * and a warning reaches neither the user nor the conversation, which goes on
+   * saying that what it is asked to remember is kept.
+   */
+  let unrecorded: (Unrecorded & { readonly told: Set<string> }) | undefined
+  /** Since when the scribes work again, and the conversations still to be told so: those told that they failed. */
+  let recordedAgain: { readonly since: string; readonly owed: Set<string> } | undefined
+
+  /** Give a scribe the part of `session` not read yet, up to `to`: whether there was one and a scribe noted it. */
+  const record = async (session: Session, to: number): Promise<boolean> => {
     const log = await ctx.sessionQuery.readSession(session.id)
     const from = Math.max(
       unreadFrom(log.events, read.get(session.id)?.seq, to),
       log.inheritedEventCount,
     )
-    if (from > to) return
+    if (from > to) return false
     const events = log.events.filter((event) => event.seq >= from && event.seq <= to)
     const transcript = renderTranscript(events, {
       toolArguments: config.toolArguments,
@@ -882,7 +904,7 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
     })
     if (transcript === '') {
       await read.put(session.id, { seq: to })
-      return
+      return false
     }
     const title = ctx.get('sessionTitle')?.get(session)?.title
     const source = { sessionId: session.id, title, cwd: session.header.cwd, from, to }
@@ -931,8 +953,8 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
     const { id, turn } = scribe
     if (turn.ended !== 'completed') {
       // What a scribe did not finish is read again with the next turn, by a new scribe.
-      warn(`noting ${session.id}`)(turn.ended)
-      return
+      const said = errors.get(id)
+      throw new Error(`the scribe's turn ended: ${said === undefined ? turn.ended : said}`)
     }
     const entry = turn.reply.trim()
     if (entry !== '' && entry !== NOTHING) {
@@ -952,6 +974,7 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
       tokens: sizes.get(id) ?? 0,
       protocol: SCRIBE_PROTOCOL,
     })
+    return true
   }
 
   /** What the watcher saw of a conversation, so that it is shown each event once. */
@@ -994,7 +1017,24 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
       if (event.type !== 'turn/end') return
       recording = recording
         .then(() => record(session, event.seq))
-        .catch(warn(`recording ${session.id}`))
+        .then(
+          (noted) => {
+            if (!noted || unrecorded === undefined) return
+            recordedAgain = {
+              since: `${date()} ${time()}`,
+              owed: new Set([...(recordedAgain?.owed ?? []), ...unrecorded.told]),
+            }
+            unrecorded = undefined
+          },
+          (error: unknown) => {
+            warn(`recording ${session.id}`)(error)
+            unrecorded ??= {
+              since: `${date()} ${time()}`,
+              failure: messageOf(error),
+              told: new Set(),
+            }
+          },
+        )
     } else if (inMemory(session)) {
       follow(session, event)
     }
@@ -1100,6 +1140,26 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
   ctx.on('agent/disposed', ({ agent }) => {
     watched.delete(agent.session.id)
   })
+
+  /**
+   * That the scribes fail, for a conversation not told so since they began to;
+   * and that they work again, for a conversation that was told they failed.
+   */
+  const unrecordedFor = (session: Session): UserMessage | undefined => {
+    if (unrecorded !== undefined) {
+      if (unrecorded.told.has(session.id)) return undefined
+      unrecorded.told.add(session.id)
+      return recordingNotice(
+        unrecordedText(unrecorded),
+        'What conversations say is not being recorded',
+      )
+    }
+    if (recordedAgain?.owed.delete(session.id) !== true) return undefined
+    return recordingNotice(
+      recordedAgainText(recordedAgain.since),
+      'What conversations say is recorded again',
+    )
+  }
 
   /**
    * The notes a conversation is shown lines of. Hunches are brought up by the
@@ -1324,6 +1384,7 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
           .join('\n')
         const given = [
           await memoryFor(agent.session),
+          unrecordedFor(agent.session),
           ...(said === '' ? [] : await linesFor(agent.session, said)),
           await hunchFor(agent.session, turn, said, signal),
         ].filter((message) => message !== undefined)
@@ -1393,6 +1454,13 @@ function contextMessage(
   source: { kind: 'langify-memory'; version: string; baseline?: true } & ContextFormed,
 ): UserMessage {
   return createUserMessage({ content: [{ type: 'text', text }], source })
+}
+
+function recordingNotice(text: string, summary: string): UserMessage {
+  return createUserMessage({
+    content: [{ type: 'text', text }],
+    source: { kind: UNRECORDED_KIND, form: 'notice', summary },
+  })
 }
 
 /** How a hunch's file is named where it is brought up. */

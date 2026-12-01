@@ -5,7 +5,9 @@ import {
   parseCommits,
   recallText,
   shownIn,
+  recordedAgainText,
   todayText,
+  unrecordedText,
 } from './delivery.ts'
 
 describe('parseCommits', () => {
@@ -103,5 +105,30 @@ describe('what is put beside what was said', () => {
         { file: 'projects/phuket-trip.md', text: '- 11/19 までに HIS に大きな荷物を連絡する' },
       ],
     })
+  })
+})
+
+describe('unrecordedText', () => {
+  it('says since when nothing is kept, and what the failure said, on one line', () => {
+    const text = unrecordedText({
+      since: '2026-12-02 09:14',
+      failure: '401 {"type":"error",\n "error":{"type":"authentication_error"}}',
+    })
+    expect(text).toContain('<memory-unrecorded since="2026-12-02 09:14">')
+    expect(text).toContain('401 {"type":"error", "error":{"type":"authentication_error"}}')
+    // The conversation was told that what the user asks it to remember is recorded.
+    expect(text).toContain('whatever the user asks you to remember included')
+  })
+
+  it('says since when it is recorded again, and that what was missed is read', () => {
+    const text = recordedAgainText('2026-12-02 10:02')
+    expect(text).toContain('<memory-recorded-again since="2026-12-02 10:02">')
+    expect(text).toContain('is read with the next of its turns')
+  })
+
+  it('shows the beginning of a long failure', () => {
+    const text = unrecordedText({ since: '2026-12-02 09:14', failure: 'x'.repeat(1000) })
+    expect(text).toContain(`${'x'.repeat(300)}…`)
+    expect(text).not.toContain('x'.repeat(301))
   })
 })

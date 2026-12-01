@@ -131,6 +131,26 @@ export function naming(date: string, lines: readonly NoteLine[]): NoteLine[] {
 }
 
 /**
+ * At most `count` of `lines`, in the order they came, the files taking turns
+ * for the places: a file with many lines does not take the place of another
+ * file's only one. What is left out is the later lines of the files that have
+ * the most.
+ */
+export function inTurns(lines: readonly NoteLine[], count: number): NoteLine[] {
+  if (lines.length <= count) return [...lines]
+  const byFile = new Map<string, NoteLine[]>()
+  for (const line of lines) byFile.set(line.file, [...(byFile.get(line.file) ?? []), line])
+  const taken = new Set<NoteLine>()
+  for (let round = 0; taken.size < count; round++) {
+    for (const ofFile of byFile.values()) {
+      const line = ofFile[round]
+      if (line !== undefined && taken.size < count) taken.add(line)
+    }
+  }
+  return lines.filter((line) => taken.has(line))
+}
+
+/**
  * The `count` lines most about what `query` is about, best first, at most
  * `perFile` of them from one file: the lines of the file a topic has are found
  * anyway, and what is wanted is what the other files say.

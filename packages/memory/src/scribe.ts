@@ -190,7 +190,7 @@ export function consolidateRequest(
         ]
       : []),
     `- An episode holds why something was decided and how something is known. What is known can say it in a few words and name the episode's file for the rest.`,
-    `- Episodes older than ${episodes.days} days leave the directory. What is to be known for longer has to be in a file outside ${EPISODES}/ by then.`,
+    `- Episodes older than ${episodes.days} days leave the directory, not its git history: a conversation that needs one can still read it there, and comes to it by a file that names it. What is to be known for longer has to be in a file outside ${EPISODES}/ by then.`,
     '- What was promised or planned for a day has to be where a conversation on that day sees it without looking for it.',
     `- Some of what conversations taught is not how things stand but how to act in a kind of moment: what the user wanted done or not done, what went wrong, what went better than expected. That goes in ${HUNCHES}/, a file for each kind of moment. Conversations are not given these files: a small model that watches each conversation brings one up when its moment comes again. A hunch says by which cues the moment can be told as it happens (in what the user says or does, what the assistant is about to do, what a tool shows), not what was understood afterwards; what happened in it, with the user's words quoted as they were said, the date and the episode; and why it may matter, as a reading that can be wrong. It says what happened, not what to do. One that a single moment taught says so.`,
     '- A hunch comes from a surprise, either way: the user corrected something, passed over what was offered, or was pleased by something; the assistant was wrong; a tool showed what was not expected.',

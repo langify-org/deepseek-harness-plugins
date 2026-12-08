@@ -39,7 +39,7 @@ catalog:
   '@deepseek-ai/schemastery': 3.19.0
   '@types/react': 18.3.31
   '@types/ws': 8.18.2
-  '@wterm/dom': 0.5.10
+  '@wterm/dom': 0.6.1
   ws: 8.23.0
   zod: 4.6.6
 

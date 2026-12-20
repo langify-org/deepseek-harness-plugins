@@ -298,7 +298,7 @@ const domain = defineDomain({
   version: 2,
   compatibleVersions: [1],
   tables: {
-    /** Conversation id → the last event a scribe recorded. */
+    /** Conversation id → the last event a scribe recorded, or the one before its first reading while that has not succeeded. */
     read: domainTable<string, { seq: number }>(z.object({ seq: z.number() })),
     /** Day (YYYY-MM-DD) → that day's memory conversation. */
     scribes: domainTable<string, { sessionId: string }>(z.object({ sessionId: z.string() })),
@@ -903,11 +903,12 @@ export async function apply(ctx: Context & Services, config: Config): Promise<vo
     since?: number,
   ): Promise<boolean> => {
     const log = await ctx.sessionQuery.readSession(session.id)
-    const from = Math.max(
-      unreadFrom(log.events, read.get(session.id)?.seq, to, since),
-      log.inheritedEventCount,
-    )
+    const last = read.get(session.id)?.seq
+    const from = Math.max(unreadFrom(log.events, last, to, since), log.inheritedEventCount)
     if (from > to) return false
+    // Where a conversation never read starts is settled now: a scribe that fails
+    // leaves this part to the next turn, which would otherwise start at itself.
+    if (last === undefined && from > 0) await read.put(session.id, { seq: from - 1 })
     const events = log.events.filter((event) => event.seq >= from && event.seq <= to)
     const transcript = renderTranscript(events, {
       toolArguments: config.toolArguments,

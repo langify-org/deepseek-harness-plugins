@@ -39,7 +39,8 @@ function heading(source: MessageSource): string | undefined {
 
 /**
  * The first event the scribe has not read, up to `to`: the one after `read`, the
- * last event it was given. A conversation it has never been given starts at the
+ * last event it was given or, until its first reading succeeds, the one before
+ * where that reading starts. A conversation it has never been given starts at the
  * turn that just ended: what came before is from before the plugin was there.
  * Given `since`, it starts instead at the first turn that started then or later:
  * the plugin was there, but not running.
